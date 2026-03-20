@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VOTE.X | Secure Digital Voting</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=JetBrains+Mono:wght@400;700&display=swap');
+
+        :root {
+            --primary: #00FF41;
+            --bg: #050505;
+            --card: #111111;
+            --border: #2A2A2A;
+            --text-secondary: #888888;
+            --danger: #FF3B3B;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: white;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        .matrix-glow {
+            box-shadow: 0 0 20px rgba(0, 255, 65, 0.2);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: #050505; }
+        ::-webkit-scrollbar-thumb { background: #222; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--primary); }
+
+        .view-section {
+            display: none;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: opacity 0.4s ease, transform 0.4s ease;
+        }
+
+        .view-section.active {
+            display: block;
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .candidate-card.selected {
+            border-color: var(--primary);
+            background: rgba(0, 255, 65, 0.05);
+        }
+
+        .loading-screen {
+            position: fixed;
+            inset: 0;
+            background: black;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading-screen.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .bg-texture {
+            position: fixed;
+            inset: 0;
+            background-image: url('https://www.transparenttextures.com/patterns/carbon-fibre.png');
+            opacity: 0.05;
+            pointer-events: none;
+        }
+
+        .count-up {
+            transition: all 2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        
+        .disabled-overlay {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+        }
+
+        .progress-bar-glow {
+            box-shadow: 0 0 10px rgba(0, 255, 65, 0.3);
+        }
+
+        .animate-spin-slow {
+            animation: spin 3s linear infinite;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .input-brutalist {
+            background: #111;
+            border: 1px solid var(--border);
+            color: white;
+            padding: 1rem;
+            width: 100%;
+            font-family: 'JetBrains Mono', monospace;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            transition: all 0.3s ease;
+        }
+
+        .input-brutalist:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 10px rgba(0, 255, 65, 0.1);
+        }
+
+        .input-brutalist.error {
+            border-color: var(--danger);
+        }
+
+        .input-brutalist::placeholder {
+            color: #333;
+        }
+
+        #sync-error-msg {
+            color: var(--danger);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            text-transform: uppercase;
+            margin-top: 0.5rem;
+            display: none;
+        }
+    </style>
+</head>
+<body class="selection:bg-[#00FF41] selection:text-black">
+    <div class="bg-texture"></div>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loading-screen">
+        <div class="w-16 h-16 border-4 border-[#00FF41] border-t-transparent animate-spin rounded-full matrix-glow mb-6"></div>
+        <div class="text-center space-y-2">
+            <h2 class="text-2xl font-black uppercase italic tracking-[0.3em] animate-pulse">Initializing Vote.X</h2>
+            <p class="text-[10px] font-mono text-[#444] uppercase tracking-[0.5em]">Establishing 10 Voter Capacity Protocol...</p>
+        </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 w-full z-50 bg-[#050505]/80 backdrop-blur-xl border-b border-[#2A2A2A]">
+        <div class="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+            <div class="flex items-center space-x-3 group cursor-pointer" onclick="navigateTo('dashboard')">
+                <div class="w-10 h-10 bg-[#00FF41] flex items-center justify-center rounded-sm rotate-45 transition-transform duration-500 hover:rotate-0">
+                    <i data-lucide="vote" class="-rotate-45 text-black w-6 h-6"></i>
+                </div>
+                <span class="text-2xl font-black tracking-tighter uppercase italic">Vote.X</span>
+            </div>
+
+            <div class="hidden md:flex items-center space-x-1">
+                <button onclick="navigateTo('dashboard')" class="nav-link px-6 py-2 flex items-center space-x-2 text-sm font-bold uppercase tracking-widest text-[#00FF41] border-b-2 border-[#00FF41]" data-tab="dashboard">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>Overview</span>
+                </button>
+                <button onclick="navigateTo('ballot')" class="nav-link px-6 py-2 flex items-center space-x-2 text-sm font-bold uppercase tracking-widest text-white/40 hover:text-white" data-tab="ballot">
+                    <i data-lucide="vote" class="w-4 h-4"></i><span>Cast Vote</span>
+                </button>
+                <button onclick="navigateTo('security')" class="nav-link px-6 py-2 flex items-center space-x-2 text-sm font-bold uppercase tracking-widest text-white/40 hover:text-white" data-tab="security">
+                    <i data-lucide="shield" class="w-4 h-4"></i><span>Audit Log</span>
+                </button>
+                <button onclick="navigateTo('profile')" class="nav-link px-6 py-2 flex items-center space-x-2 text-sm font-bold uppercase tracking-widest text-white/40 hover:text-white" data-tab="profile">
+                    <i data-lucide="user" class="w-4 h-4"></i><span>Identity</span>
+                </button>
+            </div>
+
+            <div class="flex items-center space-x-4">
+                <div class="hidden lg:flex flex-col items-end leading-none mr-2">
+                    <span class="text-[10px] text-[#888888] font-mono">Moinul_Bin</span>
+                    <span class="text-xs font-mono text-[#00FF41]">8F23-99X-LQ42</span>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-gradient-to-tr from-[#111] to-[#222] border border-[#333] flex items-center justify-center overflow-hidden">
+                    <img src="https://uploads.onecompiler.io/44gmbx9gv/44gmtqg7r/bin.jpeg" alt="User">
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-32 pb-20 px-6 max-w-7xl mx-auto relative z-10">
+        <!-- Status Bar -->
+        <div class="mb-12 flex items-center space-x-3 text-[10px] font-mono text-[#444] uppercase tracking-[0.4em]">
+            <span>NETWORK: MAINNET</span>
+            <i data-lucide="chevron-right" class="w-2.5 h-2.5"></i>
+            <span class="text-[#888888]">USER: FELIX_V</span>
+            <i data-lucide="chevron-right" class="w-2.5 h-2.5"></i>
+            <span id="current-tab-label" class="text-[#00FF41]">DASHBOARD</span>
+        </div>
+
+        <!-- DASHBOARD VIEW -->
+        <section id="dashboard-view" class="view-section active space-y-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-[#111] p-6 border border-[#2A2A2A] relative overflow-hidden group">
+                    <i data-lucide="vote" class="absolute top-4 right-4 opacity-10 group-hover:opacity-30 transition-opacity w-12 h-12"></i>
+                    <p class="text-[10px] font-mono text-[#888888] uppercase tracking-[0.2em] mb-1">Total Ballots Cast</p>
+                    <h3 id="total-ballots-display" class="text-3xl font-black tracking-tight mb-2 italic count-up">0</h3>
+                    
+                    <div class="w-full h-1 bg-white/5 rounded-full overflow-hidden mb-2">
+                        <div id="voter-limit-progress" class="h-full bg-[#00FF41] progress-bar-glow transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    
+                    <span id="ballot-progress-label" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#00FF41]/10 text-[#00FF41]">REMAINING: 10</span>
+                </div>
+                <div class="bg-[#111] p-6 border border-[#2A2A2A] relative overflow-hidden group">
+                    <i data-lucide="shield" class="absolute top-4 right-4 opacity-10 group-hover:opacity-30 transition-opacity w-12 h-12"></i>
+                    <p class="text-[10px] font-mono text-[#888888] uppercase tracking-[0.2em] mb-1">Network Integrity</p>
+                    <h3 class="text-3xl font-black tracking-tight mb-2 italic">100.00%</h3>
+                    <span id="network-status-tag" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#00FF41]/10 text-[#00FF41]">NOMINAL</span>
+                </div>
+                <div class="bg-[#111] p-6 border border-[#2A2A2A] relative overflow-hidden group">
+                    <i data-lucide="user" class="absolute top-4 right-4 opacity-10 group-hover:opacity-30 transition-opacity w-12 h-12"></i>
+                    <p class="text-[10px] font-mono text-[#888888] uppercase tracking-[0.2em] mb-1">Voter Quota</p>
+                    <h3 class="text-3xl font-black tracking-tight mb-2 italic">10</h3>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400">HARD_LIMIT</span>
+                </div>
+                <div class="bg-[#111] p-6 border border-[#2A2A2A] relative overflow-hidden group">
+                    <i data-lucide="cpu" class="absolute top-4 right-4 opacity-10 group-hover:opacity-30 transition-opacity w-12 h-12"></i>
+                    <p class="text-[10px] font-mono text-[#888888] uppercase tracking-[0.2em] mb-1">System Uptime</p>
+                    <div id="uptime-ui-box">
+                        <h3 id="uptime-display" class="text-3xl font-black tracking-tight mb-2 italic">00:00:00</h3>
+                        <button id="start-session-btn" onclick="startSession()" class="w-full py-2 bg-[#00FF41] text-black text-[10px] font-black uppercase italic tracking-[0.2em] matrix-glow hover:scale-105 active:scale-95 transition-transform">Start Session</button>
+                    </div>
+                    <span id="session-status-tag" class="hidden text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#00FF41]/10 text-[#00FF41]">ACTIVE</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="lg:col-span-2 bg-[#111] border border-[#2A2A2A] p-6">
+                    <div class="flex justify-between items-center mb-8">
+                        <h2 class="text-xl font-black uppercase tracking-tighter italic">Live Vote Velocity</h2>
+                    </div>
+                    <div class="h-[300px] w-full">
+                        <canvas id="velocityChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="bg-[#111] border border-[#2A2A2A] p-6 relative overflow-hidden" id="standings-card">
+                    <h2 class="text-xl font-black uppercase tracking-tighter italic mb-8">Session Standings</h2>
+                    <div id="standings-list" class="space-y-6"></div>
+                    
+                    <div id="result-overlay" class="hidden absolute inset-0 z-20 bg-black/95 flex flex-col items-center justify-center p-6 text-center space-y-4">
+                        <div id="result-icon-container" class="w-16 h-16 rounded-full border-2 flex items-center justify-center">
+                            <i id="result-icon" data-lucide="award" class="w-8 h-8"></i>
+                        </div>
+                        <h3 id="result-title" class="text-2xl font-black uppercase italic tracking-tighter">Winner Identified</h3>
+                        <p id="result-description" class="font-mono text-[10px] text-[#888888] uppercase leading-tight"></p>
+                        <button id="revote-btn" onclick="initiateRevote()" class="hidden px-6 py-2 bg-yellow-400 text-black font-black uppercase italic tracking-widest text-xs">Recast Ballots</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- BALLOT VIEW -->
+        <section id="ballot-view" class="view-section max-w-4xl mx-auto py-10 relative">
+            
+            <!-- Identity Gate (Step 0) -->
+            <div id="ballot-step-0" class="max-w-md mx-auto space-y-8">
+                <div class="text-center space-y-4">
+                    <h1 class="text-4xl font-black uppercase italic tracking-tighter">Identity Sync</h1>
+                    <p class="text-[#888888] font-mono text-xs uppercase tracking-widest">Single-entry protocol active. enter unique credentials.</p>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <label class="text-[10px] font-mono text-[#444] uppercase mb-1 block">Legal Full Name</label>
+                        <input type="text" id="voter-name-input" class="input-brutalist" placeholder="e.g. JOHN DOE">
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-mono text-[#444] uppercase mb-1 block">Digital Voter ID</label>
+                        <input type="text" id="voter-id-input" class="input-brutalist" placeholder="e.g. V-01">
+                        <p id="sync-error-msg">Error: ID previously recorded in ledger</p>
+                    </div>
+                    <button onclick="verifyIdentity()" class="w-full py-4 bg-white text-black font-black uppercase italic tracking-widest hover:bg-[#00FF41] transition-colors">
+                        Synchronize Identity
+                    </button>
+                </div>
+            </div>
+
+            <!-- Selection (Step 1) -->
+            <div id="ballot-step-1" class="hidden space-y-8">
+                <div class="text-center space-y-4">
+                    <h1 class="text-5xl font-black uppercase italic tracking-tighter">Cast Your Proxy</h1>
+                    <div class="flex justify-center items-center space-x-2 text-[10px] font-mono text-[#00FF41]">
+                        <i data-lucide="user-check" class="w-3 h-3"></i>
+                        <span id="active-voter-display">AUTHORIZED: ...</span>
+                    </div>
+                </div>
+                <div id="candidate-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6"></div>
+                <div class="flex justify-center pt-8">
+                    <button id="initiate-vote-btn" onclick="goToStep(2)" disabled class="px-12 py-4 font-black uppercase italic tracking-[0.2em] bg-[#1A1A1A] text-[#444] cursor-not-allowed">
+                        Initiate Protocol
+                    </button>
+                </div>
+            </div>
+
+            <!-- Confirmation (Step 2) -->
+            <div id="ballot-step-2" class="hidden bg-[#111] border border-[#2A2A2A] p-12 text-center space-y-8">
+                <i data-lucide="shield" class="mx-auto text-[#00FF41] w-16 h-16"></i>
+                <h2 class="text-3xl font-black uppercase italic">Signature Required</h2>
+                <p class="text-[#888888] font-mono text-sm uppercase max-w-md mx-auto">
+                    Submitting ballot for <span id="confirm-candidate-name" class="text-white font-bold">...</span>
+                </p>
+                <div class="p-8 border-2 border-dashed border-[#2A2A2A] bg-black flex flex-col items-center">
+                    <i data-lucide="qr-code" class="text-white/20 mb-4 w-32 h-32"></i>
+                    <p class="text-[10px] font-mono text-[#444]">SCAN TO SIGN AS <span id="voter-id-confirm-label">...</span></p>
+                </div>
+                <div class="flex space-x-4 justify-center">
+                    <button onclick="goToStep(0)" class="px-8 py-3 font-bold uppercase tracking-widest text-[#888888] hover:text-white">Abort</button>
+                    <button onclick="goToStep(3)" class="px-12 py-3 bg-[#00FF41] text-black font-black uppercase italic tracking-widest matrix-glow">Sign & Submit</button>
+                </div>
+            </div>
+
+            <!-- Success (Step 3) -->
+            <div id="ballot-step-3" class="hidden text-center space-y-8 py-12">
+                <div class="w-24 h-24 bg-[#00FF41] rounded-full flex items-center justify-center mx-auto shadow-[0_0_50px_rgba(0,255,65,0.5)]">
+                    <i data-lucide="check-circle-2" class="text-black w-12 h-12"></i>
+                </div>
+                <div class="space-y-2">
+                    <h2 class="text-4xl font-black uppercase italic tracking-tighter">Ballot Accepted</h2>
+                    <p class="text-[#888888] font-mono text-xs uppercase tracking-[0.3em]" id="receipt-voter-id-display">...</p>
+                </div>
+                <div class="max-w-md mx-auto p-6 bg-[#111] border border-[#2A2A2A] font-mono text-left space-y-3">
+                    <div class="flex justify-between border-b border-[#222] pb-2">
+                        <span class="text-[#444]">VOTER_NAME</span>
+                        <span id="receipt-name" class="text-white">...</span>
+                    </div>
+                    <div class="flex justify-between border-b border-[#222] pb-2">
+                        <span class="text-[#444]">TIMESTAMP</span>
+                        <span id="receipt-time" class="text-[#00FF41]">...</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-[#444]">BLOCK_STATUS</span>
+                        <span class="text-white italic">IMMUTABLE_FINAL</span>
+                    </div>
+                </div>
+                <button onclick="resetBallot()" class="px-8 py-3 border border-[#2A2A2A] text-white font-bold uppercase tracking-widest hover:bg-white hover:text-black transition-all">
+                    Release Terminal
+                </button>
+            </div>
+
+            <!-- Overlays -->
+            <div id="not-started-overlay" class="hidden absolute inset-0 z-20 disabled-overlay flex flex-col items-center justify-center space-y-4 p-8 text-center rounded-sm">
+                <i data-lucide="alert-octagon" class="text-yellow-500 w-16 h-16"></i>
+                <h2 class="text-3xl font-black uppercase italic tracking-tighter">Terminal Offline</h2>
+                <button onclick="navigateTo('dashboard')" class="px-8 py-3 bg-[#00FF41] text-black font-black uppercase italic tracking-widest matrix-glow">Initialize Session</button>
+            </div>
+
+            <div id="ballot-closed-msg" class="hidden absolute inset-0 z-30 disabled-overlay flex flex-col items-center justify-center space-y-6 text-center rounded-sm p-8">
+                <i id="status-lock-icon" data-lucide="lock" class="mx-auto text-red-500 w-20 h-20 opacity-80"></i>
+                <h1 id="status-lock-title" class="text-5xl font-black uppercase italic tracking-tighter text-red-500">Voting Closed</h1>
+                <div class="flex space-x-4">
+                    <button onclick="navigateTo('dashboard')" class="px-8 py-3 border border-white/20 text-white font-bold uppercase tracking-widest hover:bg-white">Results</button>
+                    <button id="lock-revote-btn" onclick="initiateRevote()" class="hidden px-8 py-3 bg-yellow-400 text-black font-black uppercase tracking-widest">Re-Vote</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECURITY VIEW -->
+        <section id="security-view" class="view-section space-y-8">
+            <div class="flex justify-between items-end border-b border-[#2A2A2A] pb-6">
+                <div>
+                    <h1 class="text-4xl font-black uppercase italic tracking-tighter">Session Audit Log</h1>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-[#2A2A2A] text-[10px] font-mono text-[#444] uppercase tracking-widest">
+                            <th class="py-4 px-2">VOTER_ID</th>
+                            <th class="py-4 px-2">NAME</th>
+                            <th class="py-4 px-2">EVENT</th>
+                            <th class="py-4 px-2">STATUS</th>
+                            <th class="py-4 px-2 text-right">TIMESTAMP</th>
+                        </tr>
+                    </thead>
+                    <tbody id="audit-logs" class="text-sm font-mono"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- PROFILE VIEW -->
+        <section id="profile-view" class="view-section max-w-2xl mx-auto py-10 space-y-8">
+             <div class="p-6 border border-[#00FF41]/20 bg-[#00FF41]/5 space-y-4">
+                <div class="flex items-center space-x-3">
+                    <i data-lucide="history" class="text-[#00FF41] w-5 h-5"></i>
+                    <h3 class="text-lg font-black uppercase italic tracking-tighter">Activity History</h3>
+                </div>
+                <div id="session-history" class="space-y-4 font-mono text-xs">
+                    <div class="text-[#444] uppercase text-center py-4">No ballots submitted</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const MAX_VOTERS = 10;
+        let CANDIDATES = [
+            { id: 1, name: 'Sydney Sweeney', party: 'Two Reason Party', color: '#00FF41', votes: 0, icon: '01' },
+            { id: 2, name: 'Ana de armas', party: 'Ballerina Party', color: '#3B82F6', votes: 0, icon: '02' },
+            { id: 3, name: 'Your GF', party: 'Pookie Party', color: '#A855F7', votes: 0, icon: '03' },
+        ];
+        
+        let LOGS = [];
+        let votedIds = new Set(); // Track unique Voter IDs
+        
+        let currentTab = 'dashboard';
+        let selectedCandidateId = null;
+        let chart = null;
+        let totalVotes = 0;
+        let startTime = null;
+        let sessionStarted = false;
+        let electionClosed = false;
+
+        let activeVoterName = "";
+        let activeVoterId = "";
+
+        function getLogTime() {
+            return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        }
+
+        function init() {
+            LOGS = [{ id: 'SYSTEM', name: 'SYSTEM', type: 'STARTUP', status: 'SUCCESS', time: getLogTime() }];
+            lucide.createIcons();
+            renderStandings();
+            renderCandidateGrid();
+            renderAuditLogs();
+            initChart();
+            updateTotalDisplay();
+            setTimeout(() => document.getElementById('loading-screen').classList.add('hidden'), 1500);
+        }
+
+        function startSession() {
+            sessionStarted = true;
+            startTime = Date.now();
+            document.getElementById('start-session-btn').classList.add('hidden');
+            document.getElementById('session-status-tag').classList.remove('hidden');
+            document.getElementById('not-started-overlay').classList.add('hidden');
+            LOGS.unshift({ id: 'N/A', name: 'ADMIN', type: 'SESSION_INIT', status: 'SUCCESS', time: getLogTime() });
+            renderAuditLogs();
+            startUptimeClock();
+        }
+
+        function verifyIdentity() {
+            const nameInput = document.getElementById('voter-name-input');
+            const idInput = document.getElementById('voter-id-input');
+            const errorMsg = document.getElementById('sync-error-msg');
+            
+            const name = nameInput.value.trim();
+            const id = idInput.value.trim().toUpperCase();
+
+            // Clear previous errors
+            nameInput.classList.remove('error');
+            idInput.classList.remove('error');
+            errorMsg.style.display = 'none';
+
+            if (!name || !id) {
+                if(!name) nameInput.classList.add('error');
+                if(!id) idInput.classList.add('error');
+                return;
+            }
+
+            // Uniqueness Constraint Check
+            if (votedIds.has(id)) {
+                idInput.classList.add('error');
+                errorMsg.style.display = 'block';
+                LOGS.unshift({ id: id, name: name, type: 'SYNC_FAILED', status: 'DUPLICATE_ID', time: getLogTime() });
+                renderAuditLogs();
+                return;
+            }
+
+            activeVoterName = name;
+            activeVoterId = id;
+            goToStep(1);
+        }
+
+        function navigateTo(tabId) {
+            document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+            document.getElementById(`${tabId}-view`).classList.add('active');
+            document.querySelectorAll('.nav-link').forEach(link => {
+                if (link.dataset.tab === tabId) {
+                    link.classList.add('text-[#00FF41]', 'border-b-2', 'border-[#00FF41]');
+                } else {
+                    link.classList.remove('text-[#00FF41]', 'border-b-2', 'border-[#00FF41]');
+                }
+            });
+            document.getElementById('current-tab-label').innerText = tabId.toUpperCase();
+            currentTab = tabId;
+            if (tabId === 'ballot') {
+                if (!sessionStarted) document.getElementById('not-started-overlay').classList.remove('hidden');
+                else {
+                    document.getElementById('not-started-overlay').classList.add('hidden');
+                    checkElectionStatus();
+                    if (!electionClosed) goToStep(0);
+                }
+            }
+        }
+
+        function updateTotalDisplay() {
+            const display = document.getElementById('total-ballots-display');
+            display.innerText = totalVotes;
+            const progressBar = document.getElementById('voter-limit-progress');
+            progressBar.style.width = `${(totalVotes / MAX_VOTERS) * 100}%`;
+            document.getElementById('ballot-progress-label').innerText = totalVotes >= MAX_VOTERS ? "FINALIZED" : `REMAINING: ${MAX_VOTERS - totalVotes}`;
+            if (totalVotes >= MAX_VOTERS) {
+                electionClosed = true;
+                processElectionResult();
+            }
+        }
+
+        function processElectionResult() {
+            const maxVotes = Math.max(...CANDIDATES.map(c => c.votes));
+            const winners = CANDIDATES.filter(c => c.votes === maxVotes);
+            document.getElementById('result-overlay').classList.remove('hidden');
+            if (winners.length > 1) {
+                document.getElementById('result-title').innerText = "Consensus Conflict";
+                document.getElementById('result-description').innerText = "Tie detected. Recast protocol required.";
+                document.getElementById('revote-btn').classList.remove('hidden');
+                document.getElementById('lock-revote-btn').classList.remove('hidden');
+                LOGS.unshift({ id: 'ERR', name: 'SYS', type: 'TIE', status: 'CONFLICT', time: getLogTime() });
+            } else {
+                document.getElementById('result-title').innerText = "Winner Identified";
+                document.getElementById('result-description').innerText = `${winners[0].name} has secured the mandate.`;
+                LOGS.unshift({ id: 'FIN', name: winners[0].name, type: 'VICTORY', status: 'PROCLAIMED', time: getLogTime() });
+            }
+            lucide.createIcons();
+            renderAuditLogs();
+        }
+
+        function initiateRevote() {
+            totalVotes = 0;
+            electionClosed = false;
+            votedIds.clear();
+            CANDIDATES.forEach(c => c.votes = 0);
+            document.getElementById('result-overlay').classList.add('hidden');
+            document.getElementById('ballot-closed-msg').classList.add('hidden');
+            chart.data.labels = ['Reset']; chart.data.datasets[0].data = [0]; chart.update();
+            updateTotalDisplay();
+            renderStandings();
+            renderAuditLogs();
+            navigateTo('ballot');
+        }
+
+        function goToStep(step) {
+            document.getElementById('ballot-step-0').classList.add('hidden');
+            document.getElementById('ballot-step-1').classList.add('hidden');
+            document.getElementById('ballot-step-2').classList.add('hidden');
+            document.getElementById('ballot-step-3').classList.add('hidden');
+            const stepEl = document.getElementById(`ballot-step-${step}`);
+            if (stepEl) stepEl.classList.remove('hidden');
+            if (step === 1) document.getElementById('active-voter-display').innerText = `AUTHORIZED: ${activeVoterName}`;
+            if (step === 2) {
+                document.getElementById('confirm-candidate-name').innerText = CANDIDATES.find(c => c.id === selectedCandidateId).name;
+                document.getElementById('voter-id-confirm-label').innerText = activeVoterId;
+            }
+            if (step === 3) {
+                processBallotSubmission();
+                document.getElementById('receipt-voter-id-display').innerText = `VOTER_ID: ${activeVoterId}`;
+                document.getElementById('receipt-name').innerText = activeVoterName;
+                document.getElementById('receipt-time').innerText = getLogTime();
+            }
+        }
+
+        function processBallotSubmission() {
+            totalVotes++;
+            votedIds.add(activeVoterId); // Add ID to exclusion list
+            
+            const candidateIdx = CANDIDATES.findIndex(c => c.id === selectedCandidateId);
+            if (candidateIdx !== -1) CANDIDATES[candidateIdx].votes++;
+            
+            LOGS.unshift({ id: activeVoterId, name: activeVoterName, type: 'VOTE_SUBMIT', status: 'SUCCESS', time: getLogTime() });
+            
+            if (chart) {
+                chart.data.labels.push(getLogTime());
+                chart.data.datasets[0].data.push(totalVotes);
+                if (chart.data.labels.length > 15) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+                chart.update('none');
+            }
+            
+            const histContainer = document.getElementById('session-history');
+            if (totalVotes === 1) histContainer.innerHTML = '';
+            const entry = document.createElement('div');
+            entry.className = "flex justify-between border-b border-[#222] pb-2";
+            entry.innerHTML = `<span class="text-[#888888]">[${activeVoterId}] RECORDED</span><span class="text-[#00FF41]">SUCCESS</span>`;
+            histContainer.prepend(entry);
+            
+            updateTotalDisplay();
+            renderStandings();
+            renderAuditLogs();
+        }
+
+        function resetBallot() {
+            activeVoterName = ""; 
+            activeVoterId = "";
+            document.getElementById('voter-name-input').value = "";
+            document.getElementById('voter-id-input').value = "";
+            selectedCandidateId = null;
+            
+            renderCandidateGrid();
+            const btn = document.getElementById('initiate-vote-btn');
+            btn.disabled = true;
+            btn.classList.add('bg-[#1A1A1A]', 'text-[#444]');
+            btn.classList.remove('bg-[#00FF41]', 'text-black');
+            
+            if (electionClosed) navigateTo('dashboard');
+            else goToStep(0);
+        }
+
+        function renderAuditLogs() {
+            document.getElementById('audit-logs').innerHTML = LOGS.map(log => `
+                <tr class="border-b border-[#1A1A1A] hover:bg-white/[0.02]">
+                    <td class="py-6 px-2 text-[#00FF41] font-bold tracking-tighter">${log.id}</td>
+                    <td class="py-6 px-2 text-white/60 uppercase text-xs">${log.name}</td>
+                    <td class="py-6 px-2 font-black uppercase italic text-[10px]">${log.type}</td>
+                    <td class="py-6 px-2 text-[9px] uppercase font-bold text-[#888]">${log.status}</td>
+                    <td class="py-6 px-2 text-right font-mono text-[11px] text-[#444]">${log.time}</td>
+                </tr>`).join('');
+        }
+
+        function renderStandings() {
+            document.getElementById('standings-list').innerHTML = CANDIDATES.map(c => `
+                <div class="space-y-2">
+                    <div class="flex justify-between text-sm uppercase"><span>${c.name}</span><span class="font-mono text-[#888]">${totalVotes ? ((c.votes/totalVotes)*100).toFixed(1) : 0}%</span></div>
+                    <div class="h-3 bg-[#1A1A1A] border border-[#333] rounded-full overflow-hidden"><div class="h-full transition-all duration-1000" style="width: ${totalVotes ? (c.votes/totalVotes)*100 : 0}%; background: ${c.color}"></div></div>
+                    <div class="flex justify-between text-[10px] font-mono text-[#444] tracking-widest"><span>${c.party}</span><span>${c.votes} VTS</span></div>
+                </div>`).join('');
+        }
+
+        function renderCandidateGrid() {
+            document.getElementById('candidate-grid').innerHTML = CANDIDATES.map(c => `
+                <button onclick="selectCandidate(${c.id})" id="candidate-${c.id}" class="candidate-card relative p-8 border border-[#2A2A2A] bg-[#111] text-left transition-all hover:border-[#444]">
+                    <div class="check-icon hidden absolute top-4 right-4 text-[#00FF41]"><i data-lucide="check-circle-2" class="w-6 h-6"></i></div>
+                    <div class="w-16 h-16 bg-[#1A1A1A] border border-[#333] mb-6 flex items-center justify-center text-2xl font-black italic text-[#444]">${c.icon}</div>
+                    <h3 class="text-xl font-black uppercase italic tracking-tighter mb-1">${c.name}</h3>
+                    <p class="text-[10px] font-mono text-[#888888] tracking-widest uppercase">${c.party}</p>
+                </button>`).join('');
+            lucide.createIcons();
+        }
+
+        function selectCandidate(id) {
+            if (electionClosed) return;
+            selectedCandidateId = id;
+            document.querySelectorAll('.candidate-card').forEach(c => c.classList.remove('selected'));
+            document.getElementById(`candidate-${id}`).classList.add('selected');
+            document.getElementById('initiate-vote-btn').disabled = false;
+            document.getElementById('initiate-vote-btn').classList.replace('bg-[#1A1A1A]', 'bg-[#00FF41]');
+            document.getElementById('initiate-vote-btn').classList.replace('text-[#444]', 'text-black');
+        }
+
+        function checkElectionStatus() {
+            if (electionClosed) {
+                document.getElementById('ballot-step-0').classList.add('hidden');
+                document.getElementById('ballot-closed-msg').classList.remove('hidden');
+            }
+        }
+
+        function startUptimeClock() {
+            setInterval(() => {
+                if (!startTime) return;
+                const d = Math.floor((Date.now() - startTime) / 1000);
+                document.getElementById('uptime-display').innerText = `${String(Math.floor(d/3600)).padStart(2,'0')}:${String(Math.floor((d%3600)/60)).padStart(2,'0')}:${String(d%60).padStart(2,'0')}`;
+            }, 1000);
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('velocityChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: { labels: ['INIT'], datasets: [{ label: 'Votes', data: [0], borderColor: '#00FF41', borderWidth: 2, fill: true, backgroundColor: 'rgba(0, 255, 65, 0.1)', tension: 0.4, pointRadius: 2 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { color: '#444', font: { family: 'JetBrains Mono' } } }, y: { beginAtZero: true, max: 10, grid: { color: '#222' }, ticks: { color: '#444' } } } }
+            });
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
